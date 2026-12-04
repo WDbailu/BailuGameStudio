@@ -849,17 +849,78 @@
         buzzOsc: null,
         initialized: false,
 
+        chaseBuffer: null,
+        chaseSource: null,
+        chaseGain: null,
+        jumpscareBuffer: null,
+        buffersDecoded: false,
+
+        dataUriToArrayBuffer(uri) {
+          const idx = uri.indexOf('base64,');
+          if (idx === -1) return null;
+          const b64 = uri.slice(idx + 7);
+          const bin = atob(b64);
+          const len = bin.length;
+          const bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes.buffer;
+        },
+
+        decodeEmbeddedAudio() {
+          if (this.buffersDecoded || !this.ctx) return;
+          this.buffersDecoded = true;
+          const decode = (el, onOk) => {
+            if (!el || !el.src || !el.src.startsWith('data:')) return;
+            try {
+              const ab = this.dataUriToArrayBuffer(el.src);
+              if (ab) {
+                this.ctx.decodeAudioData(ab, onOk, () => {});
+              }
+            } catch (e) {}
+          };
+          decode(chaseBgm, (buf) => { this.chaseBuffer = buf; });
+          decode(jumpscareSfx, (buf) => { this.jumpscareBuffer = buf; });
+        },
+
+        unlockElement(el) {
+          if (!el) return;
+          try {
+            el.muted = true;
+            const p = el.play();
+            if (p && p.then) {
+              p.then(() => {
+                el.pause();
+                el.currentTime = 0;
+                el.muted = this.muted;
+              }).catch(() => {});
+            }
+          } catch (e) {}
+        },
+
         init() {
-          if (this.initialized) {
-            if (this.ctx && this.ctx.state === 'suspended') {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return;
+              this.ctx = new AudioCtx();
+            }
+            if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
               this.ctx.resume().catch(() => {});
             }
-            return;
-          }
-          try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return;
-            this.ctx = new AudioCtx();
+            // Play 1-sample silent buffer to unlock iOS Safari WebAudio hardware
+            try {
+              const sb = this.ctx.createBuffer(1, 1, 22050);
+              const ssrc = this.ctx.createBufferSource();
+              ssrc.buffer = sb;
+              ssrc.connect(this.ctx.destination);
+              ssrc.start(0);
+            } catch (e) {}
+
+            this.unlockElement(chaseBgm);
+            this.unlockElement(jumpscareSfx);
+            this.decodeEmbeddedAudio();
+
+            if (this.initialized) return;
 
             // Fluorescent 60Hz hum + eerie low drone
             const master = this.ctx.createGain();
@@ -889,21 +950,74 @@
             g2.connect(master);
             osc2.start();
 
-            if (jumpscareSfx && !this.jumpscareBoosted) {
-              try {
-                const src = this.ctx.createMediaElementSource(jumpscareSfx);
-                const gain = this.ctx.createGain();
-                gain.gain.value = 1.9;
-                const comp = this.ctx.createDynamicsCompressor();
-                src.connect(gain);
-                gain.connect(comp);
-                comp.connect(this.ctx.destination);
-                this.jumpscareBoosted = true;
-              } catch (e) {}
-            }
             this.initialized = true;
           } catch (e) {
             // Audio unavailable
+          }
+        },
+
+        startChase() {
+          this.stopChase();
+          if (this.ctx && this.chaseBuffer) {
+            try {
+              if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+              const src = this.ctx.createBufferSource();
+              src.buffer = this.chaseBuffer;
+              src.loop = true;
+              const g = this.ctx.createGain();
+              g.gain.value = this.muted ? 0 : 0.85;
+              src.connect(g);
+              g.connect(this.ctx.destination);
+              src.start(0);
+              this.chaseSource = src;
+              this.chaseGain = g;
+              return;
+            } catch (e) {}
+          }
+          if (chaseBgm) {
+            chaseBgm.currentTime = 0;
+            chaseBgm.volume = 0.85;
+            chaseBgm.muted = this.muted;
+            chaseBgm.play().catch(() => {});
+          }
+        },
+
+        stopChase() {
+          if (this.chaseSource) {
+            try { this.chaseSource.stop(0); } catch (e) {}
+            this.chaseSource = null;
+            this.chaseGain = null;
+          }
+          if (chaseBgm) {
+            chaseBgm.pause();
+            chaseBgm.currentTime = 0;
+          }
+        },
+
+        playJumpscare() {
+          if (this.muted) return;
+          if (this.ctx && this.jumpscareBuffer) {
+            try {
+              if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+              const src = this.ctx.createBufferSource();
+              src.buffer = this.jumpscareBuffer;
+              const g = this.ctx.createGain();
+              g.gain.value = 1.9;
+              const comp = this.ctx.createDynamicsCompressor();
+              src.connect(g);
+              g.connect(comp);
+              comp.connect(this.ctx.destination);
+              src.start(0);
+              return;
+            } catch (e) {}
+          }
+          if (jumpscareSfx) {
+            jumpscareSfx.currentTime = 0;
+            jumpscareSfx.volume = 1.0;
+            jumpscareSfx.muted = this.muted;
+            jumpscareSfx.play().catch(() => { this.playScare(); });
+          } else {
+            this.playScare();
           }
         },
 
@@ -911,6 +1025,9 @@
           this.muted = m;
           if (this.droneGain && this.ctx) {
             this.droneGain.gain.setTargetAtTime(m ? 0 : 0.14, this.ctx.currentTime, 0.05);
+          }
+          if (this.chaseGain && this.ctx) {
+            this.chaseGain.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.05);
           }
           if (chaseBgm) chaseBgm.muted = m;
           if (jumpscareSfx) jumpscareSfx.muted = m;
@@ -1167,10 +1284,7 @@
         staminaFillEl.style.width = '100%';
         flashCooldown = 0;
         flashEffectTimer = 0;
-        if (chaseBgm) {
-          chaseBgm.pause();
-          chaseBgm.currentTime = 0;
-        }
+        audio.stopChase();
         monsterActive = false;
         finalChaseActive = false;
         monsterSpawnTimer = MONSTER_INTERVAL;
@@ -1618,10 +1732,7 @@
 
       function endGame(won) {
         gameState = won ? 'victory' : 'gameover';
-        if (chaseBgm) {
-          chaseBgm.pause();
-          chaseBgm.currentTime = 0;
-        }
+        audio.stopChase();
         if (document.pointerLockElement) {
           try { document.exitPointerLock(); } catch (e) {}
         }
@@ -1640,14 +1751,7 @@
           endModal.classList.add('gameover-screen');
           btnPlayAgain.textContent = '重新遊玩';
           jumpscareOverlay.classList.add('active');
-          if (jumpscareSfx) {
-            jumpscareSfx.currentTime = 0;
-            jumpscareSfx.volume = 1.0;
-            jumpscareSfx.muted = audio.muted;
-            jumpscareSfx.play().catch(() => { audio.playScare(); });
-          } else {
-            audio.playScare();
-          }
+          audio.playJumpscare();
           endTitle.textContent = 'GAME OVER';
           endDesc.textContent = '你被夢魘粉刷層吞噬了';
           setTimeout(() => {
@@ -1717,12 +1821,7 @@
         monsterActive = true;
         monsterFlashHits = 0;
         audio.playSpawn();
-        if (chaseBgm) {
-          chaseBgm.currentTime = 0;
-          chaseBgm.volume = 0.85;
-          chaseBgm.muted = audio.muted;
-          chaseBgm.play().catch(() => {});
-        }
+        audio.startChase();
       }
 
       function triggerFlash() {
@@ -1758,10 +1857,7 @@
               monsterActive = false;
               entity.group.visible = false;
               monsterSpawnTimer = MONSTER_INTERVAL;
-              if (chaseBgm) {
-                chaseBgm.pause();
-                chaseBgm.currentTime = 0;
-              }
+              audio.stopChase();
               audio.playBanish();
             } else {
               // Knockback slightly
@@ -1783,10 +1879,7 @@
         endModal.classList.add('hidden');
         endModal.classList.remove('gameover-screen');
         jumpscareOverlay.classList.remove('active');
-        if (chaseBgm) {
-          chaseBgm.pause();
-          chaseBgm.currentTime = 0;
-        }
+        audio.stopChase();
         if (jumpscareSfx) {
           jumpscareSfx.pause();
           jumpscareSfx.currentTime = 0;
