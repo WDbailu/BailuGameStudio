@@ -336,6 +336,36 @@
     #stamina-fill { background: #e6c65a; }
     #battery-fill { background: #7dd3fc; }
 
+    .hp-segments {
+      display: flex;
+      gap: 5px;
+      width: 105px;
+      height: 8px;
+    }
+    .hp-seg {
+      flex: 1;
+      height: 100%;
+      border-radius: 999px;
+      background: #ef4444;
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.55);
+      transition: background 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+    }
+    .hp-seg.lost {
+      background: rgba(255, 255, 255, 0.14);
+      box-shadow: none;
+    }
+
+    #dizzy-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      opacity: 0;
+      background: radial-gradient(circle at center, rgba(120, 15, 15, 0.12) 30%, rgba(160, 10, 10, 0.65) 100%);
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+    }
+
     .hud-actions {
       display: flex;
       align-items: center;
@@ -626,6 +656,7 @@
     <div id="vhs-overlay"></div>
     <div id="danger-overlay"></div>
     <div id="flash-overlay"></div>
+    <div id="dizzy-overlay"></div>
     <div id="crosshair"></div>
 
     <!-- HUD -->
@@ -637,6 +668,14 @@
             <span>磁帶鑰匙：</span>
             <strong id="tapes-count" style="color:#fde68a;">0 / 20</strong>
             <span id="time-display" style="margin-left:8px; opacity:0.8;">00:00</span>
+          </div>
+          <div class="stat-row">
+            <span style="width:42px;">血量</span>
+            <div class="hp-segments">
+              <div id="hp-seg-1" class="hp-seg"></div>
+              <div id="hp-seg-2" class="hp-seg"></div>
+            </div>
+            <span id="hp-text" style="font-size:11px; color:#fca5a5;">2 / 2</span>
           </div>
           <div class="stat-row">
             <span style="width:42px;">體力</span>
@@ -774,6 +813,10 @@
       const flashFillEl = document.getElementById('flash-fill');
       const flashStatusEl = document.getElementById('flash-status');
       const flashOverlay = document.getElementById('flash-overlay');
+      const dizzyOverlay = document.getElementById('dizzy-overlay');
+      const hpSeg1El = document.getElementById('hp-seg-1');
+      const hpSeg2El = document.getElementById('hp-seg-2');
+      const hpTextEl = document.getElementById('hp-text');
 
       const btnStart = document.getElementById('btn-start');
       const btnPlayAgain = document.getElementById('btn-play-again');
@@ -813,8 +856,14 @@
       const MONSTER_INTERVAL = 20.0;
       const FLASH_COOLDOWN_SEC = 3.0;
       const FLASHES_TO_BANISH = 3;
+      const MAX_HP = 2;
+      const DIZZY_DURATION = 3.0;
 
 
+      let hp = MAX_HP;
+      let dizzyTimer = 0;
+      let invulnTimer = 0;
+      let jumpscareTimeoutId = null;
       let stamina = 100;
       let flashCooldown = 0;
       let flashEffectTimer = 0;
@@ -1280,6 +1329,21 @@
         wallBoxes = [];
         ceilingLights = [];
         tapes = [];
+        if (jumpscareTimeoutId) {
+          clearTimeout(jumpscareTimeoutId);
+          jumpscareTimeoutId = null;
+        }
+        hp = MAX_HP;
+        dizzyTimer = 0;
+        invulnTimer = 0;
+        updateHpHud();
+        dizzyOverlay.style.opacity = '0';
+        dizzyOverlay.style.backdropFilter = 'blur(0px)';
+        dizzyOverlay.style.webkitBackdropFilter = 'blur(0px)';
+        canvas.style.filter = '';
+        camera.rotation.z = 0;
+        camera.fov = 72;
+        camera.updateProjectionMatrix();
         stamina = 100;
         staminaFillEl.style.width = '100%';
         flashCooldown = 0;
@@ -1453,6 +1517,53 @@
         return true;
       }
 
+      function updateHpHud() {
+        hpSeg1El.classList.toggle('lost', hp < 1);
+        hpSeg2El.classList.toggle('lost', hp < 2);
+        hpTextEl.textContent = `${hp} / ${MAX_HP}`;
+        hpTextEl.style.color = hp <= 1 ? '#f87171' : '#fca5a5';
+      }
+
+      function triggerFirstHitJumpscare() {
+        if (jumpscareTimeoutId) {
+          clearTimeout(jumpscareTimeoutId);
+          jumpscareTimeoutId = null;
+        }
+        invulnTimer = 3.7;
+        dizzyTimer = DIZZY_DURATION;
+
+        // Show jumpscare briefly on first hit
+        jumpscareOverlay.classList.add('active');
+        audio.playJumpscare();
+
+        // Push/banish monster so player isn't trapped on recovery
+        if (!finalChaseActive) {
+          monsterActive = false;
+          if (entity && entity.group) entity.group.visible = false;
+          monsterSpawnTimer = MONSTER_INTERVAL;
+          audio.stopChase();
+        } else if (entity && openCellsList.length) {
+          let farthest = openCellsList[0];
+          let maxD = -1;
+          for (const c of openCellsList) {
+            const p = gridToWorld(c.x, c.z);
+            const d = Math.hypot(p.x - playerPos.x, p.z - playerPos.z);
+            if (d > maxD) {
+              maxD = d;
+              farthest = c;
+            }
+          }
+          const fp = gridToWorld(farthest.x, farthest.z);
+          entity.group.position.set(fp.x, 0, fp.z);
+          monsterStunTimer = DIZZY_DURATION;
+        }
+
+        jumpscareTimeoutId = setTimeout(() => {
+          jumpscareOverlay.classList.remove('active');
+          jumpscareTimeoutId = null;
+        }, 700);
+      }
+
       // --- Direction & Distance Tracker ---
       function updateTracker() {
         let targetPos = null;
@@ -1565,10 +1676,44 @@
         camera.position.x = playerPos.x;
         camera.position.z = playerPos.z;
 
+        // Invulnerability & 3s Dizzy Screen Shake Recovery
+        if (invulnTimer > 0) {
+          invulnTimer = Math.max(0, invulnTimer - dt);
+        }
+
+        let dizzyPitchOffset = 0;
+        let dizzyYawOffset = 0;
+        let dizzyRoll = 0;
+        if (dizzyTimer > 0) {
+          dizzyTimer = Math.max(0, dizzyTimer - dt);
+          const ratio = dizzyTimer / DIZZY_DURATION; // 1 -> 0 over 3 seconds
+          const t = now * 0.001;
+          dizzyRoll = (Math.sin(t * 9.5) * 0.14 + Math.cos(t * 17.0) * 0.06) * ratio;
+          dizzyPitchOffset = (Math.sin(t * 13.0) * 0.055 + Math.cos(t * 23.0) * 0.025) * ratio;
+          dizzyYawOffset = (Math.cos(t * 11.0) * 0.065) * ratio;
+
+          camera.fov = 72 + Math.sin(t * 8.0) * 7.5 * ratio;
+          camera.updateProjectionMatrix();
+
+          dizzyOverlay.style.opacity = (0.85 * ratio).toFixed(2);
+          const blurPx = (3.2 * ratio).toFixed(2);
+          dizzyOverlay.style.backdropFilter = `blur(${blurPx}px)`;
+          dizzyOverlay.style.webkitBackdropFilter = `blur(${blurPx}px)`;
+          canvas.style.filter = `blur(${(1.6 * ratio).toFixed(2)}px) saturate(${(1 + 0.45 * ratio).toFixed(2)})`;
+        } else if (camera.rotation.z !== 0 || Math.abs(camera.fov - 72) > 0.01 || canvas.style.filter) {
+          camera.fov = 72;
+          camera.updateProjectionMatrix();
+          dizzyOverlay.style.opacity = '0';
+          dizzyOverlay.style.backdropFilter = 'blur(0px)';
+          dizzyOverlay.style.webkitBackdropFilter = 'blur(0px)';
+          canvas.style.filter = '';
+        }
+
         // Apply camera rotation (YXZ)
         camera.rotation.order = 'YXZ';
-        camera.rotation.y = yaw;
-        camera.rotation.x = pitch;
+        camera.rotation.y = yaw + dizzyYawOffset;
+        camera.rotation.x = Math.max(-1.35, Math.min(1.35, pitch + dizzyPitchOffset));
+        camera.rotation.z = dizzyRoll;
 
         updateTracker();
 
@@ -1691,9 +1836,15 @@
             dangerOverlay.style.opacity = '0';
           }
 
-          if (entDist < 1.05) {
-            endGame(false);
-            return;
+          if (entDist < 1.05 && invulnTimer <= 0) {
+            hp = Math.max(0, hp - 1);
+            updateHpHud();
+            if (hp <= 0) {
+              endGame(false);
+              return;
+            } else {
+              triggerFirstHitJumpscare();
+            }
           }
         }
 
@@ -1732,6 +1883,20 @@
 
       function endGame(won) {
         gameState = won ? 'victory' : 'gameover';
+        if (jumpscareTimeoutId) {
+          clearTimeout(jumpscareTimeoutId);
+          jumpscareTimeoutId = null;
+        }
+        dizzyTimer = 0;
+        dizzyOverlay.style.opacity = '0';
+        dizzyOverlay.style.backdropFilter = 'blur(0px)';
+        dizzyOverlay.style.webkitBackdropFilter = 'blur(0px)';
+        canvas.style.filter = '';
+        if (camera) {
+          camera.rotation.z = 0;
+          camera.fov = 72;
+          camera.updateProjectionMatrix();
+        }
         audio.stopChase();
         if (document.pointerLockElement) {
           try { document.exitPointerLock(); } catch (e) {}
@@ -1878,6 +2043,16 @@
         gameState = 'menu';
         endModal.classList.add('hidden');
         endModal.classList.remove('gameover-screen');
+        if (jumpscareTimeoutId) {
+          clearTimeout(jumpscareTimeoutId);
+          jumpscareTimeoutId = null;
+        }
+        dizzyTimer = 0;
+        invulnTimer = 0;
+        dizzyOverlay.style.opacity = '0';
+        dizzyOverlay.style.backdropFilter = 'blur(0px)';
+        dizzyOverlay.style.webkitBackdropFilter = 'blur(0px)';
+        canvas.style.filter = '';
         jumpscareOverlay.classList.remove('active');
         audio.stopChase();
         if (jumpscareSfx) {
