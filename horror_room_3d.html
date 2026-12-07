@@ -91,20 +91,55 @@
       display: block;
     }
 
-    /* 瓦斯爐烹煮計時器（僅在燒水/煮麵時顯示） */
-    #stove-timer {
+    /* 左上角任務提示與計時器容器 */
+    #hud-left {
       position: fixed;
       top: max(12px, env(safe-area-inset-top));
       left: max(14px, env(safe-area-inset-left));
-      background: rgba(18, 11, 6, 0.78);
-      border: 1px solid rgba(255, 185, 80, 0.35);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      z-index: 10;
+      pointer-events: none;
+      max-width: min(320px, 52vw);
+    }
+
+    #task-guide {
+      display: none;
+      background: rgba(16, 10, 6, 0.78);
+      border: 1px solid rgba(255, 190, 95, 0.38);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #f7dfb4;
+      backdrop-filter: blur(4px);
+    }
+
+    #task-guide.visible {
+      display: block;
+    }
+
+    .task-title {
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: 0.12em;
+      color: #ffca72;
+      margin-bottom: 2px;
+    }
+
+    /* 瓦斯爐烹煮計時器（僅在燒水/煮麵時顯示） */
+    #stove-timer,
+    #micro-timer {
+      background: rgba(18, 11, 6, 0.82);
+      border: 1px solid rgba(255, 185, 80, 0.38);
       color: #ffd896;
       border-radius: 8px;
-      padding: 6px 12px;
+      padding: 5px 11px;
       font-family: "Courier New", monospace;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: bold;
-      z-index: 10;
       display: none;
       pointer-events: none;
     }
@@ -240,13 +275,13 @@
 
     #joystick-zone {
       position: absolute;
-      left: max(26px, env(safe-area-inset-left));
-      bottom: max(22px, env(safe-area-inset-bottom));
-      width: 120px;
-      height: 120px;
+      left: max(22px, env(safe-area-inset-left));
+      bottom: max(20px, env(safe-area-inset-bottom));
+      width: 156px;
+      height: 156px;
       border-radius: 50%;
-      background: rgba(255, 190, 95, 0.08);
-      border: 2px solid rgba(255, 190, 95, 0.26);
+      background: rgba(255, 190, 95, 0.1);
+      border: 2px solid rgba(255, 190, 95, 0.34);
       pointer-events: auto;
       touch-action: none;
       display: flex;
@@ -255,33 +290,33 @@
     }
 
     #joystick-knob {
-      width: 48px;
-      height: 48px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, rgba(255, 215, 140, 0.65), rgba(180, 110, 35, 0.45));
-      border: 1px solid rgba(255, 220, 150, 0.55);
-      box-shadow: 0 0 12px rgba(255, 170, 60, 0.25);
+      background: radial-gradient(circle at 35% 35%, rgba(255, 215, 140, 0.72), rgba(180, 110, 35, 0.5));
+      border: 1.5px solid rgba(255, 220, 150, 0.65);
+      box-shadow: 0 0 14px rgba(255, 170, 60, 0.3);
       transform: translate(0px, 0px);
       pointer-events: none;
     }
 
-    /* 靠近互動目標時出現的手圖示按鈕 */
+    /* 靠近互動目標時出現的手圖示按鈕（加大方便手機觸控） */
     #btn-hand-action {
       position: fixed;
-      right: max(28px, env(safe-area-inset-right));
-      bottom: max(28px, env(safe-area-inset-bottom));
-      width: 68px;
-      height: 68px;
+      right: max(26px, env(safe-area-inset-right));
+      bottom: max(24px, env(safe-area-inset-bottom));
+      width: 90px;
+      height: 90px;
       border-radius: 50%;
-      background: rgba(24, 15, 9, 0.84);
-      border: 2px solid rgba(255, 190, 95, 0.55);
+      background: rgba(24, 15, 9, 0.86);
+      border: 2.5px solid rgba(255, 190, 95, 0.65);
       color: #ffd896;
       display: none;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       z-index: 12;
-      box-shadow: 0 0 16px rgba(255, 165, 55, 0.28);
+      box-shadow: 0 0 20px rgba(255, 165, 55, 0.35);
       transition: transform 0.12s, background 0.15s, border-color 0.15s;
       touch-action: manipulation;
     }
@@ -296,8 +331,8 @@
     }
 
     #btn-hand-action svg {
-      width: 34px;
-      height: 34px;
+      width: 44px;
+      height: 44px;
       pointer-events: none;
     }
 
@@ -1624,19 +1659,23 @@
 
     @media (max-height: 500px) {
       #joystick-zone {
-        width: 108px;
-        height: 108px;
-        bottom: 16px;
+        width: 138px;
+        height: 138px;
+        bottom: 14px;
       }
       #joystick-knob {
-        width: 42px;
-        height: 42px;
+        width: 56px;
+        height: 56px;
       }
       #btn-hand-action {
-        width: 58px;
-        height: 58px;
-        bottom: 18px;
-        right: 20px;
+        width: 80px;
+        height: 80px;
+        bottom: 16px;
+        right: 18px;
+      }
+      #btn-hand-action svg {
+        width: 40px;
+        height: 40px;
       }
       #cctv-minimap {
         width: 185px;
@@ -1732,8 +1771,14 @@
 
   <div id="phone-prompt">請接起桌上的電話</div>
 
-  <div id="stove-timer"></div>
-  <div id="micro-timer" style="position:fixed;top:48px;left:max(14px,env(safe-area-inset-left));background:rgba(18,11,6,0.78);border:1px solid rgba(255,185,80,0.35);color:#ffd896;border-radius:8px;padding:6px 12px;font-family:'Courier New',monospace;font-size:13px;font-weight:bold;z-index:10;display:none;pointer-events:none;"></div>
+  <div id="hud-left">
+    <div id="task-guide">
+      <div class="task-title">目前目標</div>
+      <div id="task-guide-body"></div>
+    </div>
+    <div id="stove-timer"></div>
+    <div id="micro-timer"></div>
+  </div>
 
   <div id="hud-top">
     <div class="hud-buttons">
@@ -5628,7 +5673,7 @@
         const rect = joystickZone.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height / 2;
-        const maxDist = rect.width / 2 - 18;
+        const maxDist = rect.width / 2 - 24;
 
         let dx = clientX - cx;
         let dy = clientY - cy;
@@ -6424,6 +6469,53 @@
         birthdaySprite.visible = false;
       }
 
+      const taskGuideEl = document.getElementById("task-guide");
+      const taskGuideBodyEl = document.getElementById("task-guide-body");
+
+      function updateTaskGuide() {
+        if (!gameStarted || isGameOver || isCCTVActive) {
+          taskGuideEl.classList.remove("visible");
+          return;
+        }
+        taskGuideEl.classList.add("visible");
+
+        let step1 = "";
+        if (potState === "on_rack") step1 = "1. 到後方碗盤架拿取鐵鍋";
+        else if (potState === "held_empty") step1 = "2. 對準流理台水槽裝水";
+        else if (potState === "held_water") step1 = "3. 把鐵鍋放上瓦斯爐燒水 (2:30)";
+        else if (potState === "on_stove_heating") step1 = "4. 等水燒開 (2:30)，期間注意門與監視器";
+        else if (potState === "on_stove_boiled" && noodleState === "on_shelf") step1 = "5. 到三層櫃最上層拿取泡麵";
+        else if (potState === "on_stove_boiled" && noodleState === "held") step1 = "6. 對準瓦斯爐鐵鍋加入泡麵";
+        else if (potState === "cooking_noodles") step1 = "7. 煮泡麵中 (30秒)…";
+        else if (potState === "needs_egg" && eggState === "on_shelf") step1 = "8. 到三層櫃第二層拿取雞蛋";
+        else if (potState === "needs_egg" && eggState === "held") step1 = "9. 對準瓦斯爐鐵鍋打入雞蛋";
+        else if (potState === "truly_done") step1 = "10. 從瓦斯爐端起完成的湯麵";
+        else if (potState === "held_soup") step1 = "11. 把湯麵放到後方右側桌子上";
+        else if (potState === "on_desk") step1 = "✓ 加蛋泡麵已上桌";
+
+        let htmlText = step1;
+        if (currentNight === 2) {
+          let step2 = "";
+          if (bentoState === "in_fridge") step2 = fridgeOpen ? "• 從冰箱拿取微波餐盒" : "• 打開後方冰箱取出微波餐盒";
+          else if (bentoState === "held_cold") step2 = "• 放到流理台旁小桌微波爐加熱 (18秒，勿同時關門)";
+          else if (bentoState === "heating") step2 = "• 微波加熱中 (18秒，勿關門)…";
+          else if (bentoState === "heated_ready") step2 = "• 從微波爐拿出加熱好的餐盒";
+          else if (bentoState === "held_hot") step2 = "• 把微波餐盒放到後方右側桌子上";
+          else if (bentoState === "on_desk") step2 = "✓ 微波餐盒已上桌";
+          htmlText += "<br>" + step2;
+        }
+
+        if (potState === "on_desk" && (currentNight === 1 || bentoState === "on_desk")) {
+          htmlText = isSitting
+            ? "★ 點擊下方「享用」即可過關！"
+            : "★ 坐上後方右側椅子，點擊「享用」過關！";
+        }
+
+        if (taskGuideBodyEl.innerHTML !== htmlText) {
+          taskGuideBodyEl.innerHTML = htmlText;
+        }
+      }
+
       function updatePowerSystem(dt) {
         if (!gameStarted || isGameOver) {
           powerHud.classList.remove("visible");
@@ -6883,6 +6975,7 @@
         updateMonsters(dt, elapsed);
         updateMusicBoxAndBirthday(dt);
         updatePowerSystem(dt);
+        updateTaskGuide();
         if (cameraShake > 0.001) {
           camera.position.x += (Math.random() - 0.5) * cameraShake;
           camera.position.y += (Math.random() - 0.5) * cameraShake;
